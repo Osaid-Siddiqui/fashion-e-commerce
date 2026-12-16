@@ -11,11 +11,24 @@ export function AdminAuthGate({ onSuccess }: { onSuccess: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => {
-    fetch('/api/admin/auth/status')
-      .then((res) => res.json())
+  const [statusError, setStatusError] = useState<string | null>(null);
+
+  const checkStatus = () => {
+    setNeedsSetup(null);
+    setStatusError(null);
+    fetch('/api/admin/auth/status', { cache: 'no-store' })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
       .then((json) => setNeedsSetup(Boolean(json.needsSetup)))
-      .catch(() => setNeedsSetup(false));
+      .catch(() => {
+        setStatusError('Unable to reach the admin authentication API. Please check your deployment routes and retry.');
+      });
+  };
+
+  useEffect(() => {
+    checkStatus();
   }, []);
 
   const handleSubmit = async (e: FormEvent) => {
@@ -55,8 +68,23 @@ export function AdminAuthGate({ onSuccess }: { onSuccess: () => void }) {
 
   if (needsSetup === null) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#FAF9F6]">
-        <p className="text-sm text-[#777777]">Checking administrator access...</p>
+      <div className="flex min-h-screen items-center justify-center bg-[#FAF9F6] px-4">
+        <div className="w-full max-w-md border border-[#E8E5E0] bg-white p-8 text-center">
+          {statusError ? (
+            <>
+              <p className="text-sm font-medium text-red-600">{statusError}</p>
+              <button
+                type="button"
+                onClick={checkStatus}
+                className="mt-4 bg-[#171717] px-5 py-2.5 text-xs font-semibold text-white"
+              >
+                Retry Connection
+              </button>
+            </>
+          ) : (
+            <p className="text-sm text-[#777777]">Checking administrator access...</p>
+          )}
+        </div>
       </div>
     );
   }

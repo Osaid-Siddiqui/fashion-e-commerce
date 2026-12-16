@@ -1,5 +1,5 @@
-import { Download, Send } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { Download, KeyRound, Send } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useAuth } from '../../context/AuthContext.tsx';
 import type {
   ActivityLog,
@@ -240,6 +240,10 @@ export function AdminContentView({
   const { adminFetch } = useAuth();
   const [form, setForm] = useState<WebsiteContent>(content);
   const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    setForm(content);
+  }, [content]);
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -647,15 +651,29 @@ export function AdminReportsView({
 export function AdminSettingsView({
   settings,
   logs,
+  envPasscodeConfigured,
   onReload,
 }: {
   settings: StoreSettings;
   logs: ActivityLog[];
+  envPasscodeConfigured?: boolean;
   onReload: () => Promise<void>;
 }) {
   const { adminFetch } = useAuth();
   const [form, setForm] = useState<StoreSettings>(settings);
   const [saved, setSaved] = useState(false);
+
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordStatus, setPasswordStatus] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const [updatingPassword, setUpdatingPassword] = useState(false);
+
+  useEffect(() => {
+    setForm(settings);
+  }, [settings]);
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -668,10 +686,52 @@ export function AdminSettingsView({
     await onReload();
   };
 
+  const handlePasswordChange = async (e: FormEvent) => {
+    e.preventDefault();
+    setPasswordStatus(null);
+    if (newPassword.length < 4) {
+      setPasswordStatus({ type: 'error', message: 'Passcode must be at least 4 characters.' });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordStatus({ type: 'error', message: 'New passcodes do not match.' });
+      return;
+    }
+    setUpdatingPassword(true);
+    try {
+      const res = await adminFetch('/api/admin/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ newPassword }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setPasswordStatus({
+          type: 'error',
+          message: json.error || 'Unable to update passcode.',
+        });
+        return;
+      }
+      setNewPassword('');
+      setConfirmPassword('');
+      setPasswordStatus({
+        type: 'success',
+        message: 'Administrator passcode updated live.',
+      });
+      await onReload();
+    } catch {
+      setPasswordStatus({
+        type: 'error',
+        message: 'Unable to reach server to update passcode.',
+      });
+    } finally {
+      setUpdatingPassword(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <h1 className="text-xl font-semibold text-[#171717]">
-        Store Settings &amp; Activity Logs
+        Store Settings, Security &amp; Activity Logs
       </h1>
 
       <form
@@ -755,6 +815,79 @@ export function AdminSettingsView({
         >
           Save Settings
         </button>
+      </form>
+
+      {/* Administrator Password Management */}
+      <form
+        onSubmit={handlePasswordChange}
+        className="space-y-4 border border-[#E8E5E0] bg-white p-6"
+      >
+        <div className="flex items-center gap-2">
+          <KeyRound className="h-4 w-4 text-[#B69A75]" />
+          <h2 className="text-sm font-semibold text-[#171717]">
+            Administrator Password
+          </h2>
+        </div>
+
+        {envPasscodeConfigured ? (
+          <p className="text-xs leading-relaxed text-[#666666]">
+            Your admin passcode is currently managed by the{' '}
+            <code className="bg-[#FAF9F6] px-1 py-0.5 text-[#171717]">ADMIN_PASSCODE</code>{' '}
+            environment variable. To change it from this dashboard instead, leave{' '}
+            <code className="bg-[#FAF9F6] px-1 py-0.5 text-[#171717]">ADMIN_PASSCODE</code>{' '}
+            unset in Vercel and redeploy.
+          </p>
+        ) : (
+          <>
+            <p className="text-xs text-[#666666]">
+              Update the administrator passcode used to access this dashboard (minimum 4 characters).
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 max-w-xl">
+              <div>
+                <label className="block text-xs font-medium mb-1">New Passcode</label>
+                <input
+                  type="password"
+                  required
+                  minLength={4}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Min 4 characters"
+                  className="w-full border border-[#E8E5E0] px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Confirm Passcode</label>
+                <input
+                  type="password"
+                  required
+                  minLength={4}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Repeat new passcode"
+                  className="w-full border border-[#E8E5E0] px-3 py-2 text-xs"
+                />
+              </div>
+            </div>
+
+            {passwordStatus && (
+              <p
+                className={`text-xs font-medium ${
+                  passwordStatus.type === 'success' ? 'text-[#16A34A]' : 'text-red-600'
+                }`}
+              >
+                {passwordStatus.message}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={updatingPassword}
+              className="bg-[#171717] px-5 py-2 text-xs font-semibold text-white disabled:opacity-50"
+            >
+              {updatingPassword ? 'Updating...' : 'Update Admin Passcode'}
+            </button>
+          </>
+        )}
       </form>
 
       <div className="border border-[#E8E5E0] bg-white p-6">

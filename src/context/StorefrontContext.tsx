@@ -52,7 +52,7 @@ export function StorefrontProvider({ children }: { children: ReactNode }) {
   const refreshStorefront = useCallback(async () => {
     try {
       setError(null);
-      const res = await fetch('/api/storefront');
+      const res = await fetch('/api/storefront', { cache: 'no-store' });
       if (!res.ok) throw new Error('Failed to load storefront catalog.');
       const json = (await res.json()) as StorefrontData;
       setData(json);

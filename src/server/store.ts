@@ -31,6 +31,7 @@ export interface StoredCustomer {
 }
 
 export interface StoreDatabase {
+  sessionSecret?: string;
   adminCredentialHash: string | null;
   customers: StoredCustomer[];
   categories: Category[];
@@ -48,13 +49,56 @@ export interface StoreDatabase {
   activityLogs: ActivityLog[];
   settings: StoreSettings;
   newsletterSubscribers: NewsletterSubscriber[];
+  uploadedFiles?: Record<string, string>;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
-const STORE_PATH = path.join(DATA_DIR, 'store.json');
+export const IS_SERVERLESS = Boolean(
+  process.env['VERCEL'] ||
+    process.env['VERCEL_ENV'] ||
+    process.env['AWS_LAMBDA_FUNCTION_NAME'],
+);
 
-const SESSION_SECRET =
-  process.env['SESSION_SECRET'] || crypto.randomBytes(32).toString('hex');
+const DATA_DIR = IS_SERVERLESS
+  ? '/tmp/maison-qamar-data'
+  : path.resolve(process.cwd(), 'data');
+const STORE_PATH = path.join(DATA_DIR, 'store.json');
+const KV_KEY = 'maison_qamar_store_v1';
+
+const ephemeralFallbackSecret = crypto.randomBytes(32).toString('hex');
+
+export type PersistenceMode = 'kv-redis' | 'vercel-tmp' | 'local-file';
+
+function getKvConfig(): { url: string; token: string } | null {
+  const url =
+    process.env['KV_REST_API_URL']?.trim() ||
+    process.env['UPSTASH_REDIS_REST_URL']?.trim() ||
+    '';
+  const token =
+    process.env['KV_REST_API_TOKEN']?.trim() ||
+    process.env['UPSTASH_REDIS_REST_TOKEN']?.trim() ||
+    '';
+  if (!url || !token) return null;
+  return { url: url.replace(/\/+$/, ''), token };
+}
+
+export function getPersistenceMode(): PersistenceMode {
+  if (getKvConfig()) return 'kv-redis';
+  return IS_SERVERLESS ? 'vercel-tmp' : 'local-file';
+}
+
+function getSessionSecret(): string {
+  const envSecret = process.env['SESSION_SECRET']?.trim();
+  if (envSecret) return envSecret;
+  const adminPass = process.env['ADMIN_PASSCODE']?.trim();
+  if (adminPass) {
+    return crypto
+      .createHmac('sha256', 'maison-qamar-session-key')
+      .update(adminPass)
+      .digest('hex');
+  }
+  if (cachedDb?.sessionSecret) return cachedDb.sessionSecret;
+  return ephemeralFallbackSecret;
+}
 
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -86,7 +130,7 @@ export function signToken(payload: Omit<TokenPayload, 'exp'>): string {
   };
   const body = Buffer.from(JSON.stringify(full)).toString('base64url');
   const sig = crypto
-    .createHmac('sha256', SESSION_SECRET)
+    .createHmac('sha256', getSessionSecret())
     .update(body)
     .digest('base64url');
   return `${body}.${sig}`;
@@ -97,7 +141,7 @@ export function verifyToken(token: string): TokenPayload | null {
   if (parts.length !== 2) return null;
   const [body, sig] = parts;
   const expected = crypto
-    .createHmac('sha256', SESSION_SECRET)
+    .createHmac('sha256', getSessionSecret())
     .update(body)
     .digest('base64url');
   const sigBuf = Buffer.from(sig);
@@ -953,6 +997,7 @@ function createInitialData(): StoreDatabase {
   };
 
   return {
+    sessionSecret: crypto.randomBytes(32).toString('hex'),
     adminCredentialHash: null,
     customers: [],
     categories,
@@ -970,38 +1015,135 @@ function createInitialData(): StoreDatabase {
     activityLogs,
     settings,
     newsletterSubscribers: [],
+    uploadedFiles: {},
   };
 }
 
 let cachedDb: StoreDatabase | null = null;
+let inFlightKvLoad: Promise<StoreDatabase> | null = null;
+
+function readDiskDb(): StoreDatabase | null {
+  if (!fs.existsSync(STORE_PATH)) return null;
+  try {
+    const raw = fs.readFileSync(STORE_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as StoreDatabase;
+    if (!parsed.sessionSecret) {
+      parsed.sessionSecret = crypto.randomBytes(32).toString('hex');
+      writeDiskDb(parsed);
+    }
+    return parsed;
+  } catch (err) {
+    console.error('Failed to parse store.json, reinitializing:', err);
+    return null;
+  }
+}
+
+function writeDiskDb(db: StoreDatabase): void {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    const tmpPath = `${STORE_PATH}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2), 'utf8');
+    fs.renameSync(tmpPath, STORE_PATH);
+  } catch (err) {
+    console.error('Disk persistence warning:', err);
+  }
+}
 
 export function getDb(): StoreDatabase {
   if (cachedDb) return cachedDb;
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  if (fs.existsSync(STORE_PATH)) {
-    try {
-      const raw = fs.readFileSync(STORE_PATH, 'utf8');
-      cachedDb = JSON.parse(raw) as StoreDatabase;
-      return cachedDb;
-    } catch (err) {
-      console.error('Failed to parse store.json, reinitializing:', err);
-    }
+  const fromDisk = readDiskDb();
+  if (fromDisk) {
+    cachedDb = fromDisk;
+    return cachedDb;
   }
   cachedDb = createInitialData();
-  saveDb(cachedDb);
+  writeDiskDb(cachedDb);
   return cachedDb;
 }
 
 export function saveDb(db: StoreDatabase): void {
-  cachedDb = db;
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+  if (!db.sessionSecret) {
+    db.sessionSecret = crypto.randomBytes(32).toString('hex');
   }
-  const tmpPath = `${STORE_PATH}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2), 'utf8');
-  fs.renameSync(tmpPath, STORE_PATH);
+  cachedDb = db;
+  writeDiskDb(db);
+}
+
+export async function ensureDb(): Promise<StoreDatabase> {
+  const kv = getKvConfig();
+  if (!kv) {
+    return getDb();
+  }
+  if (inFlightKvLoad) {
+    return inFlightKvLoad;
+  }
+  inFlightKvLoad = (async () => {
+    try {
+      const res = await fetch(kv.url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${kv.token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(['GET', KV_KEY]),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as { result?: string | null };
+        if (typeof json.result === 'string' && json.result.length > 0) {
+          const parsed = JSON.parse(json.result) as StoreDatabase;
+          let needsBackfill = false;
+          if (!parsed.sessionSecret) {
+            parsed.sessionSecret = crypto.randomBytes(32).toString('hex');
+            needsBackfill = true;
+          }
+          cachedDb = parsed;
+          writeDiskDb(parsed);
+          if (needsBackfill) {
+            await persistDb(parsed);
+          }
+          return parsed;
+        }
+        // Remote KV is empty: seed it from disk or initial data
+        const seed = readDiskDb() || cachedDb || createInitialData();
+        if (!seed.sessionSecret) {
+          seed.sessionSecret = crypto.randomBytes(32).toString('hex');
+        }
+        await persistDb(seed);
+        return seed;
+      }
+    } catch (err) {
+      console.error('KV ensureDb error, falling back to local cache:', err);
+    }
+    return getDb();
+  })().finally(() => {
+    inFlightKvLoad = null;
+  });
+
+  return inFlightKvLoad;
+}
+
+export async function persistDb(db: StoreDatabase): Promise<void> {
+  saveDb(db);
+  const kv = getKvConfig();
+  if (!kv) return;
+  try {
+    const res = await fetch(kv.url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${kv.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(['SET', KV_KEY, JSON.stringify(db)]),
+    });
+    if (!res.ok) {
+      const txt = await res.text();
+      console.error('KV persistDb failed:', res.status, txt);
+    }
+  } catch (err) {
+    console.error('KV persistDb network error:', err);
+  }
 }
 
 export function findShippingZoneForCountry(

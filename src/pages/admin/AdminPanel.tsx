@@ -69,6 +69,7 @@ import {
 } from './AdminOperationsViews.tsx';
 
 interface AdminResponse extends DashboardPayload {
+  envPasscodeConfigured?: boolean;
   data: {
     products: Product[];
     categories: Category[];
@@ -424,6 +425,7 @@ export function AdminPanel() {
                 <AdminSettingsView
                   settings={payload.data.settings}
                   logs={payload.data.activityLogs}
+                  envPasscodeConfigured={payload.envPasscodeConfigured}
                   onReload={handleReload}
                 />
               )}
