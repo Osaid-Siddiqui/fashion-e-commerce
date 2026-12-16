@@ -795,15 +795,15 @@ async function startServer() {
   });
 
   app.post('/api/admin/auth/setup', (req, res) => {
-    const schema = z.object({ password: z.string().min(6).max(120) });
+    const schema = z.object({ password: z.string().min(4).max(120) });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ error: 'Password must be at least 6 characters.' });
+      res.status(400).json({ error: 'Password must be at least 4 characters.' });
       return;
     }
     const db = getDb();
     if (process.env['ADMIN_PASSCODE']?.trim() || db.adminCredentialHash) {
-      res.status(409).json({ error: 'Admin access has already been claimed.' });
+      res.status(409).json({ error: 'Admin access has already been claimed. Please sign in.' });
       return;
     }
     db.adminCredentialHash = hashPassword(parsed.data.password);
@@ -836,6 +836,26 @@ async function startServer() {
     }
     const token = signToken({ role: 'admin', sub: 'admin-root', email: 'admin@maisonqamar.com' });
     res.json({ token });
+  });
+
+  app.post('/api/admin/auth/change-password', requireAdmin, (req, res) => {
+    const schema = z.object({ newPassword: z.string().min(4).max(120) });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'New passcode must be at least 4 characters.' });
+      return;
+    }
+    if (process.env['ADMIN_PASSCODE']?.trim()) {
+      res.status(400).json({
+        error: 'Passcode is managed by the ADMIN_PASSCODE environment secret.',
+      });
+      return;
+    }
+    const db = getDb();
+    db.adminCredentialHash = hashPassword(parsed.data.newPassword);
+    appendLog('Admin', 'Updated Admin Passcode', 'Administrator passcode rotated.');
+    saveDb(db);
+    res.json({ ok: true });
   });
 
   // ==================== ADMIN PROTECTED ROUTES ====================

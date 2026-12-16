@@ -37,6 +37,10 @@ export function AdminAuthGate({ onSuccess }: { onSuccess: () => void }) {
       });
       const json = await res.json();
       if (!res.ok) {
+        if (res.status === 409) {
+          setNeedsSetup(false);
+          setConfirmPassword('');
+        }
         setError(json.error || 'Authentication failed.');
         return;
       }
@@ -76,19 +80,19 @@ export function AdminAuthGate({ onSuccess }: { onSuccess: () => void }) {
         </h1>
         <p className="mt-2 text-xs leading-relaxed text-[#666666]">
           {needsSetup
-            ? 'Set the initial administrator passcode for this boutique. You can also override it via the ADMIN_PASSCODE environment secret.'
+            ? 'Set the initial administrator passcode for this boutique (minimum 4 characters). You can also override it via the ADMIN_PASSCODE environment secret.'
             : 'Enter your administrator passcode to access products, orders, shipping zones, and analytics.'}
         </p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <div>
             <label className="block text-xs font-medium text-[#444444] mb-1">
-              {needsSetup ? 'Create Passcode (min 6 chars)' : 'Administrator Passcode'}
+              {needsSetup ? 'Create Passcode (min 4 chars)' : 'Administrator Passcode'}
             </label>
             <input
               type="password"
               required
-              minLength={needsSetup ? 6 : 1}
+              minLength={needsSetup ? 4 : 1}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full border border-[#E8E5E0] px-3.5 py-2.5 text-sm focus:border-[#171717] focus:outline-none"
@@ -103,7 +107,7 @@ export function AdminAuthGate({ onSuccess }: { onSuccess: () => void }) {
               <input
                 type="password"
                 required
-                minLength={6}
+                minLength={4}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 className="w-full border border-[#E8E5E0] px-3.5 py-2.5 text-sm focus:border-[#171717] focus:outline-none"

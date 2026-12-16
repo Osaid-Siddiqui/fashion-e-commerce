@@ -75,7 +75,7 @@ export function LiveChatWidget() {
   };
 
   return (
-    <div className="fixed bottom-5 end-5 z-40">
+    <div className="fixed bottom-4 end-4 z-40 sm:bottom-5 sm:end-5">
       {!open ? (
         <button
           type="button"
@@ -87,7 +87,7 @@ export function LiveChatWidget() {
           <span className="hidden sm:inline">{t.chat.title}</span>
         </button>
       ) : (
-        <div className="flex h-[420px] w-[340px] flex-col border border-[#E8E5E0] bg-[#FAF9F6] shadow-2xl">
+        <div className="flex h-[420px] w-[min(340px,calc(100vw-2rem))] flex-col border border-[#E8E5E0] bg-[#FAF9F6] shadow-2xl">
           <div className="flex items-center justify-between bg-[#171717] px-4 py-3 text-white">
             <div>
               <h3 className="text-sm font-medium">{t.chat.title}</h3>

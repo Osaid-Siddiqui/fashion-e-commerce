@@ -47,9 +47,9 @@ export function HomePage() {
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/35 to-black/15" />
 
-        <div className="absolute inset-0 mx-auto flex max-w-[1440px] flex-col justify-end px-4 pb-14 sm:px-8 sm:pb-20">
+        <div className="absolute inset-0 mx-auto flex max-w-[1440px] flex-col justify-end px-4 pb-12 sm:px-8 sm:pb-20">
           <div className="max-w-2xl text-white">
-            <h1 className="font-editorial text-4xl font-medium leading-[1.08] tracking-tight text-balance sm:text-5xl lg:text-6xl">
+            <h1 className="font-editorial text-3xl font-medium leading-[1.1] tracking-tight text-balance sm:text-5xl lg:text-6xl">
               {websiteContent
                 ? pick(websiteContent.heroTitleEn, websiteContent.heroTitleAr)
                 : 'Quiet Luxury, Tailored Across Continents'}

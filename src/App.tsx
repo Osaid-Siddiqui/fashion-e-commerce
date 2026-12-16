@@ -48,9 +48,9 @@ function StorefrontShell() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#FAF9F6] text-[#222222]">
+    <div className="flex min-h-screen flex-col overflow-x-clip bg-[#FAF9F6] text-[#222222]">
       <Header />
-      <main className="flex-1">
+      <main className="flex-1 min-w-0">
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/shop" element={<ShopPage mode="all" />} />
