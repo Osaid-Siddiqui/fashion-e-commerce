@@ -1,0 +1,6 @@
+{
+  "name": "Maison Qamar — International Luxury Fashion",
+  "description": "Bilingual English & Arabic RTL international luxury fashion e-commerce boutique and centralized admin management platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

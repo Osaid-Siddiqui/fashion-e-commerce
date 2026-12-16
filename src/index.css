@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-serif: "Cormorant Garamond", "Tajawal", Georgia, serif;
+    --font-sans: "Plus Jakarta Sans", "Tajawal", system-ui, -apple-system, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  html[dir="rtl"] body {
+    font-family: "Tajawal", "Plus Jakarta Sans", system-ui, sans-serif;
+  }
+
+  .font-editorial {
+    font-family: var(--font-serif);
+  }
+
+  html[dir="rtl"] .font-editorial {
+    font-family: "Tajawal", "Cormorant Garamond", serif;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
